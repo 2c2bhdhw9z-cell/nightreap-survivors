@@ -903,7 +903,7 @@ export default function PlayScreen() {
             }
           }
 
-          // 2. floorFx — aura weapons, and only aura weapons.
+          // 4. floorFx — aura weapons, and only aura weapons.
           //
           // An aura is a disc centred on the player and usually wider than the player is tall. Drawn on
           // the layer above them it swallowed the character whole. Down here, under everything that
@@ -922,7 +922,7 @@ export default function PlayScreen() {
             }
           }
 
-          // 3. pickups — gems and drops sit under everything that moves.
+          // 5. pickups — gems and drops sit under everything that moves.
           {
             const b = renderer.layer("pickups");
             const p = run.pickups;
@@ -937,7 +937,7 @@ export default function PlayScreen() {
             }
           }
 
-          // 4. bodies — monsters and players in one pass, sorted back to front by their feet.
+          // 6. bodies — monsters and players in one pass, sorted back to front by their feet.
           //
           // This is the layer that stops the field being a sticker sheet. It used to be two fixed layers,
           // enemies under player, so a shambler standing in front of you was drawn behind you. There is
@@ -1009,7 +1009,7 @@ export default function PlayScreen() {
             }
           }
 
-          // 6. projectiles — above the crowd so you can read your own build.
+          // 7. projectiles — above the crowd so you can read your own build.
           {
             const b = renderer.layer("projectiles");
             const pr = run.projectiles;
@@ -1022,7 +1022,7 @@ export default function PlayScreen() {
             }
           }
 
-          // 7. overheadFx — the chest opening, drawn over the fight but under the numbers and the HUD.
+          // 8. overheadFx — the chest opening, drawn over the fight but under the numbers and the HUD.
           if (chestPlaying) {
             drawChestWorld(
               renderer.layer("overheadFx"),
@@ -1034,7 +1034,7 @@ export default function PlayScreen() {
             );
           }
 
-          // 8. hud — screen space, and every coordinate in it comes from resolved settings.
+          // 9. hud — screen space, and every coordinate in it comes from resolved settings.
           //
           // The screen's whole job here is three calls: copy the run into an input block, let the HUD
           // rules turn that into a frame, then paint the frame. It decides nothing itself, which is why
