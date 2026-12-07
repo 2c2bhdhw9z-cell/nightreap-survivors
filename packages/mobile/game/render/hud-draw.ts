@@ -308,6 +308,9 @@ export class HudPainter {
     const height = s.height * k;
 
     sink.drawRect(w, x0, y0, width, height, HUD_COLOR.slab);
+    // The strip is a slab standing on the HUD plane, so it gets the same one light every raised edge in
+    // the game gets: lit along its top and left, shadowed along its bottom and right.
+    this.bevel(sink, x0, y0, width, height, HUD_COLOR.slabLit, HUD_COLOR.outline);
     // A hairline of lit stone along the bottom, so the strip reads as a slab with an edge rather than
     // a flat black band over the fight.
     sink.drawRect(w, x0, y0 + height - Math.max(1, height * 0.06), width, Math.max(1, height * 0.06), HUD_COLOR.slabLit);
@@ -413,6 +416,15 @@ export class HudPainter {
       // A maxed item's socket is rimmed in gold. That is the signal that this slot is finished and the
       // only thing left to do with it is a merge.
       sink.drawRect(w, x, y, size, size, maxed ? HUD_COLOR.gold : HUD_COLOR.slabLit);
+      // A socket is a hole in the strip, not a sticker on it. An empty socket is recessed — dark along
+      // its top and left where the stone overhangs, lit along the bottom where the floor catches light —
+      // and a filled one is raised, bevel the other way. Twelve of these read as a board of little boxes
+      // instead of twelve coloured squares the moment the direction of the bevel means something.
+      if (empty) {
+        this.bevel(sink, x, y, size, size, HUD_COLOR.outline, HUD_COLOR.slabLit);
+      } else {
+        this.bevel(sink, x, y, size, size, HUD_COLOR.boneLit, HUD_COLOR.outline);
+      }
       sink.drawRect(w, x + border, y + border, size - border * 2, size - border * 2, HUD_COLOR.outline);
 
       if (!empty) {
@@ -549,6 +561,31 @@ export class HudPainter {
         );
       }
     }
+  }
+
+  /**
+   * The lit rim and cast shadow of a raised or recessed panel, drawn entirely inside its rectangle.
+   *
+   * Inside, not outside, for two reasons that matter here: the layout's rectangles are the contract (a
+   * HUD that paints a pixel past its own block is a HUD that covers the fight, which a check forbids),
+   * and a rim that grew outward would change size with the panel's scale and overlap its neighbours.
+   */
+  private bevel(
+    sink: HudSink,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    lit: PackedColor,
+    dark: PackedColor,
+  ): void {
+    const t = Math.max(1, Math.floor(Math.min(w, h) * 0.08));
+    if (w < t * 3 || h < t * 3) return;
+    const white = this.art.white;
+    sink.drawRect(white, x + t, y, w - t, t, lit);
+    sink.drawRect(white, x, y + t, t, h - t, lit);
+    sink.drawRect(white, x + t, y + h - t, w - t, t, dark);
+    sink.drawRect(white, x + w - t, y + t, t, h - t, dark);
   }
 
   /** A pixel-art X, five cells on a side. Nine quads, no rotation, no atlas cell of its own. */

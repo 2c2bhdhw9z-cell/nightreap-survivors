@@ -75,6 +75,17 @@ export interface GroundTheme {
   readonly floorTint: PackedColor;
   /** Tint applied to scenery. */
   readonly propTint: PackedColor;
+  /**
+   * How far a scenery piece's side is extruded below it, in world pixels.
+   *
+   * Zero draws scenery flat, which is what the headless tests and a bare arena want. A real stage asks
+   * for two or three pixels: the piece's own picture is drawn once more, a little lower and in a dark
+   * tint, before the piece itself. That is the whole extrusion — no extra art, no extra cell — and it is
+   * what turns a painted gravestone into a block of stone with a thickness.
+   */
+  readonly propDepth?: number;
+  /** Tint for that extruded side. Dark stone; only read when `propDepth` is above zero. */
+  readonly propSideTint?: PackedColor;
 }
 
 export const DEFAULT_GROUND_THEME: GroundTheme = {
@@ -112,6 +123,8 @@ export class Ground {
   private propChance = 0;
   private floorTint: PackedColor = COLOR_WHITE;
   private propTint: PackedColor = COLOR_WHITE;
+  private propDepth = 0;
+  private propSideTint: PackedColor = COLOR_WHITE;
 
   /** Diagnostics for the bench readout. */
   tilesDrawn = 0;
@@ -130,6 +143,8 @@ export class Ground {
     this.propChance = clampChance(theme.propChancePer1024);
     this.floorTint = theme.floorTint;
     this.propTint = theme.propTint;
+    this.propDepth = theme.propDepth !== undefined && theme.propDepth > 0 ? Math.floor(theme.propDepth) : 0;
+    this.propSideTint = theme.propSideTint ?? COLOR_WHITE;
 
     this.floorCount = 0;
     for (let i = 0; i < theme.floorFrames.length && this.floorCount < MAX_FLOOR_VARIANTS; i++) {
@@ -222,6 +237,12 @@ export class Ground {
         if (frame === null) continue;
         const wx = tx * TILE_SIZE + (TILE_SIZE >> 1) + this.propJitter(tx, ty, 0);
         const wy = ty * TILE_SIZE + (TILE_SIZE >> 1) + this.propJitter(tx, ty, 1);
+        // The side, before the face: a dark copy of the same picture dropped by the extrusion, so the
+        // piece's bottom edge sits on something instead of on the floor. The extrusion is below the piece
+        // and behind it, never beside it, because the light is always up and to the left.
+        if (this.propDepth > 0) {
+          batcher.draw(frame, wx, wy + this.propDepth, this.propSideTint);
+        }
         batcher.draw(frame, wx, wy, propTint);
         this.propsDrawn++;
       }

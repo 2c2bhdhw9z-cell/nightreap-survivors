@@ -58,13 +58,16 @@ import {
   AURA_ALPHA,
   ENEMY_FRAME,
   PLAYER_DRAW_SCALE,
+  PLAYER_HEIGHT,
   PICKUP_DRAW_SCALE,
   PICKUP_FRAME,
   PLAYER_FRAME,
+  SHADOW_FRAME,
   SHOT_FRAME,
   STAGE_ART,
   WHITE_FRAME,
 } from "@/game/art/run-art";
+import { DEPTH, enemyHeight } from "@/game/render/depth";
 import { Renderer } from "@/game/render/renderer";
 import { COLOR_WHITE, packHex, withAlpha } from "@/game/render/batcher";
 import { WalkTracker, createStepPose, stepPose } from "@/game/render/step-anim";
@@ -119,6 +122,19 @@ import type { HudRect, ResolvedHud } from "@/game/settings/settings";
  * the character a pixel at a time, which feels like the game is fighting you.
  */
 const STICK_DEADZONE = 0.16;
+
+/**
+ * Which depth strip a thing standing at this height belongs to.
+ *
+ * The body pass walks the strips from the top of the screen to the bottom and draws whatever sits in
+ * each, which sorts the whole crowd by its feet without a comparator, a bucket table or a single
+ * allocation. Anything above or below the view is clamped into the nearest strip rather than skipped: it
+ * costs one quad off screen and keeps every body in exactly one strip.
+ */
+function bandOf(feetY: number, top: number, bandH: number): number {
+  const band = Math.floor((feetY - top) / bandH);
+  return band < 0 ? 0 : band >= DEPTH.bands ? DEPTH.bands - 1 : band;
+}
 
 /**
  * Live thumbstick state.
@@ -521,11 +537,19 @@ export default function PlayScreen() {
         propFrames: stageArt?.propFrames ?? [],
         floorTint: packHex(stageArt?.floorTint ?? "#FFFFFF"),
         propTint: packHex(stageArt?.propTint ?? "#FFFFFF"),
+        // Scenery is a flat picture on a flat floor until it has a side. Three world pixels of dark stone
+        // under the bottom edge is enough for a gravestone to stand up instead of being painted on.
+        propDepth: 3,
+        propSideTint: packHex("#2A2736"),
       });
 
       // Every picture this screen will ever draw, looked up once. A frame lookup is a string lookup,
       // and doing string work inside a frame is exactly what starved the benchmark of memory.
       const white = atlas.need(WHITE_FRAME);
+      // The one contact shadow in the game, and the colour it is drawn in. Packed once: a hex string
+      // parsed inside a frame is an allocation per body per frame, and there are hundreds of bodies.
+      const shadow = atlas.need(SHADOW_FRAME);
+      const shadowInk = withAlpha(Renderer.color(Palette.ink), DEPTH.shadowAlpha);
       const enemyFrames = ENEMY_TYPES.map((t) => atlas.need(ENEMY_FRAME[t.id] ?? WHITE_FRAME));
       const shotFrames = WEAPON_TYPES.map((w) => atlas.need(SHOT_FRAME[w.id] ?? WHITE_FRAME));
       const pickupFrames = PICKUP_FRAME.map((name) => atlas.need(name));
@@ -536,6 +560,16 @@ export default function PlayScreen() {
       // being able to desync a co-op game.
       const walk = new WalkTracker(MAX_PLAYERS);
       const pose = createStepPose();
+      // Where every seat is and the pose it is in, worked out once per frame before anything is drawn.
+      // The shadow pass needs the feet and the body pass needs the pose, and calling `stepPose` twice
+      // would be harmless but would mean two answers to one question.
+      const playerX = new Float32Array(MAX_PLAYERS);
+      const playerY = new Float32Array(MAX_PLAYERS);
+      const playerSX = new Float32Array(MAX_PLAYERS);
+      const playerSY = new Float32Array(MAX_PLAYERS);
+      const playerLift = new Float32Array(MAX_PLAYERS);
+      const playerLegX = new Float32Array(MAX_PLAYERS);
+      const playerLegY = new Float32Array(MAX_PLAYERS);
 
       // The chest opening. Everything here is decoration and nothing else: by the time any of it is
       // drawn the simulation has already handed over the levels, the evolution and the coins, so a
@@ -805,6 +839,70 @@ export default function PlayScreen() {
           // 1. background — the floor and its scenery.
           ground.draw(renderer.layer("background"), renderer.camera);
 
+          // 2. bodies, measured — every seat's position and pose, once.
+          //
+          // Split out of the drawing pass because two passes read the answer: the contact shadows need
+          // everybody's feet, the body pass needs the pose. The walk tracker is fed here and only here,
+          // so no body can take two steps in a frame.
+          {
+            const pl = run.players;
+            const netRun = netRunRef.current;
+            for (let i = 0; i < pl.count; i++) {
+              const local = netRun !== null && i === localSlot;
+              const x = local
+                ? netRun.renderX(alpha)
+                : pl.prevX[i] + (pl.x[i] - pl.prevX[i]) * alpha;
+              const y = local
+                ? netRun.renderY(alpha)
+                : pl.prevY[i] + (pl.y[i] - pl.prevY[i]) * alpha;
+              walk.update(i, x, y, poseDt);
+              stepPose(walk.distance[i] ?? 0, walk.speed[i] ?? 0, pl.facing[i] ?? 0, poseSeconds, pose);
+              playerX[i] = x;
+              playerY[i] = y;
+              playerSX[i] = PLAYER_DRAW_SCALE * pose.scaleX * (pose.flipX ? -1 : 1);
+              playerSY[i] = PLAYER_DRAW_SCALE * pose.scaleY;
+              playerLift[i] = pose.liftY;
+              playerLegX[i] = legOffsetX(pose.phase, pose.walking, pose.flipX) * PLAYER_DRAW_SCALE;
+              playerLegY[i] = legLiftY(pose.liftY);
+            }
+          }
+
+          // 3. shadows — the contact shadow under everything that stands.
+          //
+          // Its own layer immediately above the floor, so a monster walking between two others never
+          // paints over their feet. One quad each and the same cell for the whole game: what says "this
+          // is on the ground" is where the shadow is, not what shape it is.
+          {
+            const b = renderer.layer("shadows");
+            const e = run.enemies;
+            const slots = e.slots;
+            for (let i = 0; i < e.count; i++) {
+              const s = slots[i];
+              const boss = (e.flags[s] & ENEMY_FLAG.boss) !== 0;
+              const body = ((e.radius[s] * 2) / 32) * (boss ? BOSS_DRAW_SCALE : ENEMY_DRAW_SCALE);
+              const width = body * DEPTH.shadowWidth;
+              b.drawScaled(
+                shadow,
+                enemyView.renderX(s, alpha),
+                enemyView.renderY(s, alpha) + DEPTH.shadowDrop,
+                width,
+                width * DEPTH.shadowSquash,
+                shadowInk,
+              );
+            }
+            for (let i = 0; i < run.players.count; i++) {
+              const width = PLAYER_DRAW_SCALE * DEPTH.shadowWidth;
+              b.drawScaled(
+                shadow,
+                playerX[i] ?? 0,
+                (playerY[i] ?? 0) + DEPTH.shadowDrop,
+                width,
+                width * DEPTH.shadowSquash,
+                shadowInk,
+              );
+            }
+          }
+
           // 2. floorFx — aura weapons, and only aura weapons.
           //
           // An aura is a disc centred on the player and usually wider than the player is tall. Drawn on
@@ -839,86 +937,74 @@ export default function PlayScreen() {
             }
           }
 
-          // 4. enemies — one quad each, tinted by type, gold for anything flagged as a boss.
+          // 4. bodies — monsters and players in one pass, sorted back to front by their feet.
+          //
+          // This is the layer that stops the field being a sticker sheet. It used to be two fixed layers,
+          // enemies under player, so a shambler standing in front of you was drawn behind you. There is
+          // still no depth buffer and no sort: the pool is scanned once per strip of the screen, and a
+          // body is drawn when its feet fall in that strip. Sixteen cheap passes, no allocation, no state.
           {
-            const b = renderer.layer("enemies");
+            const b = renderer.layer("bodies");
             const e = run.enemies;
             const slots = e.slots;
-            for (let i = 0; i < e.count; i++) {
-              const s = slots[i];
-              const boss = (e.flags[s] & ENEMY_FLAG.boss) !== 0;
-              const r = e.radius[s];
-              const scale = ((r * 2) / 32) * ENEMY_DRAW_SCALE;
-              // Interpolated by the same alpha the player and camera use, so the crowd glides between
-              // ticks rather than jumping. `enemyView` snapshotted this slot's authoritative position
-              // when the tick was applied; here we draw part-way from its previous one. On a guest that
-              // is what turns the bursty catch-up of `pump()` into smooth motion. A freshly spawned or
-              // recycled slot was snapped by `enemyView`, so it appears on the truth, never sliding in.
-              const ex = enemyView.renderX(s, alpha);
-              const ey = enemyView.renderY(s, alpha);
-              // The drawn picture, untinted. A boss is drawn bigger; it keeps the gold wash, because a
-              // boss has to be readable through a screen full of everything else.
-              b.drawScaled(
-                enemyFrames[e.typeIndex[s]] ?? white,
-                ex,
-                ey,
-                boss ? (scale / ENEMY_DRAW_SCALE) * BOSS_DRAW_SCALE : scale,
-                boss ? (scale / ENEMY_DRAW_SCALE) * BOSS_DRAW_SCALE : scale,
-                boss ? C.boss : COLOR_WHITE,
-              );
-            }
-          }
-
-          // 5. player — interpolated, because this is the one sprite the eye tracks.
-          {
-            const b = renderer.layer("player");
             const pl = run.players;
-            const netRun = netRunRef.current;
-            for (let i = 0; i < pl.count; i++) {
-              // Every seat draws its authoritative interpolated position — except the seat this phone is
-              // playing on a co-op run, which draws its DEAD-RECKONED position instead. That is the whole
-              // point of the guest fix: the local player's own feet must respond to the thumb now, not
-              // half a round trip later. NetRun returns the plain authoritative local position on the
-              // host and solo, so the same call is correct everywhere; only a guest actually leads.
-              const local = netRun !== null && i === localSlot;
-              const x = local
-                ? netRun.renderX(alpha)
-                : pl.prevX[i] + (pl.x[i] - pl.prevX[i]) * alpha;
-              const y = local
-                ? netRun.renderY(alpha)
-                : pl.prevY[i] + (pl.y[i] - pl.prevY[i]) * alpha;
-              // The character's own body, drawn as drawn while nothing is happening to them. Being hit
-              // and being down still wash the sprite, because those two have to be unmissable.
-              const colour =
-                pl.state[i] === PLAYER_STATE.alive
-                  ? pl.invuln[i] > 0
-                    ? C.invuln
-                    : COLOR_WHITE
-                  : C.downed;
-              // The stride. Driven by how far the body has actually travelled, never by the clock —
-              // a clock-driven bob keeps jogging on the spot when you stop, and gets move speed,
-              // slows, freezes and knockback wrong for free. Distance gets all of them right for free.
-              walk.update(i, x, y, poseDt);
-              stepPose(walk.distance[i] ?? 0, walk.speed[i] ?? 0, pl.facing[i] ?? 0, poseSeconds, pose);
-              // A negative width mirrors the picture. Safe because face culling is off in the batcher.
-              const mirror = pose.flipX ? -1 : 1;
-              const sx = PLAYER_DRAW_SCALE * pose.scaleX * mirror;
-              const sy = PLAYER_DRAW_SCALE * pose.scaleY;
-              const halves = bodyHalves[characterIds[i] ?? 0];
-              if (halves === undefined || !halves.split) {
-                b.drawScaled(bodyFrames[characterIds[i] ?? 0] ?? white, x, y + pose.liftY, sx, sy, colour);
-              } else {
-                // Chest and head where the whole picture always went, and the legs shifted sideways on
-                // the same cycle. Two quads instead of one, and the legs genuinely swing.
-                b.drawScaled(halves.top, x, y + pose.liftY, sx, sy, colour);
+            const cam = renderer.camera;
+            const bandH = Math.max(1, (cam.cullBottom - cam.cullTop) / DEPTH.bands);
+
+            for (let band = 0; band < DEPTH.bands; band++) {
+              // Monsters then players within one strip. A player standing exactly on a monster's feet is
+              // vanishingly rare, and being drawn in front is the safer wrong answer of the two.
+              for (let i = 0; i < e.count; i++) {
+                const s = slots[i];
+                // Interpolated by the same alpha the player and camera use, so the crowd glides between
+                // ticks rather than jumping. `enemyView` snapshotted this slot's authoritative position
+                // when the tick was applied; here we draw part-way from its previous one. A freshly
+                // spawned or recycled slot was snapped by `enemyView`, so it appears on the truth.
+                const ex = enemyView.renderX(s, alpha);
+                const ey = enemyView.renderY(s, alpha);
+                if (bandOf(ey, cam.cullTop, bandH) !== band) continue;
+                const boss = (e.flags[s] & ENEMY_FLAG.boss) !== 0;
+                const r = e.radius[s];
+                const scale = ((r * 2) / 32) * (boss ? BOSS_DRAW_SCALE : ENEMY_DRAW_SCALE);
+                // The body stands up off its own shadow. Every sprite is pivoted at its feet, so this is
+                // one subtraction and the shadow stays exactly where the simulation put the thing.
                 b.drawScaled(
-                  halves.legs,
-                  x + legOffsetX(pose.phase, pose.walking, pose.flipX) * PLAYER_DRAW_SCALE,
-                  y + legLiftY(pose.liftY),
-                  sx,
-                  sy,
-                  colour,
+                  enemyFrames[e.typeIndex[s]] ?? white,
+                  ex,
+                  ey - enemyHeight(r, boss),
+                  scale,
+                  scale,
+                  boss ? C.boss : COLOR_WHITE,
                 );
+              }
+
+              for (let i = 0; i < pl.count; i++) {
+                const feetY = playerY[i] ?? 0;
+                if (bandOf(feetY, cam.cullTop, bandH) !== band) continue;
+                const character = characterIds[i] ?? 0;
+                // The character's own body, drawn as drawn while nothing is happening to them. Being hit
+                // and being down still wash the sprite, because those two have to be unmissable.
+                const colour =
+                  pl.state[i] === PLAYER_STATE.alive
+                    ? pl.invuln[i] > 0
+                      ? C.invuln
+                      : COLOR_WHITE
+                    : C.downed;
+                const x = playerX[i] ?? 0;
+                const y = feetY - PLAYER_HEIGHT;
+                // A negative width mirrors the picture. Safe because face culling is off in the batcher.
+                const sx = playerSX[i] ?? PLAYER_DRAW_SCALE;
+                const sy = playerSY[i] ?? PLAYER_DRAW_SCALE;
+                const lift = playerLift[i] ?? 0;
+                const halves = bodyHalves[character];
+                if (halves === undefined || !halves.split) {
+                  b.drawScaled(bodyFrames[character] ?? white, x, y + lift, sx, sy, colour);
+                } else {
+                  // Chest and head where the whole picture always went, and the legs shifted sideways on
+                  // the same cycle. Two quads instead of one, and the legs genuinely swing.
+                  b.drawScaled(halves.top, x, y + lift, sx, sy, colour);
+                  b.drawScaled(halves.legs, x + (playerLegX[i] ?? 0), y + (playerLegY[i] ?? 0), sx, sy, colour);
+                }
               }
             }
           }

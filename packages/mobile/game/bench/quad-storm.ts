@@ -23,8 +23,14 @@ import type { Atlas, Frame } from "../render/atlas";
 import { packColor, packHex, type PackedColor } from "../render/batcher";
 import { Renderer, type LayerId } from "../render/renderer";
 
-/** World layers the storm spreads across, in submission order. */
-const STORM_LAYERS: LayerId[] = ["pickups", "enemies", "player", "projectiles"];
+/**
+ * World layers the storm spreads across, in submission order.
+ *
+ * Four consecutive world layers, because the benchmark is measuring the cost of a layer switch and the
+ * order is the renderer's own. They are named from the middle of the stack so a substitution here can
+ * never quietly change how many switches a frame really costs.
+ */
+const STORM_LAYERS: LayerId[] = ["shadows", "floorFx", "pickups", "bodies"];
 
 const TRIG_STEPS = 256;
 

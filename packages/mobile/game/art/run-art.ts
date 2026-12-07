@@ -29,6 +29,15 @@ import { WEAPON_TYPES } from "../sim/weapons";
  */
 export const WHITE_FRAME = "ui-solid/icon-01";
 
+/**
+ * The contact shadow every body, prop and panel casts.
+ *
+ * One cell for the whole game: a soft dithered ellipse drawn near the bottom of its 32-pixel cell, so a
+ * squashed copy of it sits under a sprite with its bottom edge on the sprite's feet. Tinted, never drawn
+ * white — the sheet has no colour of its own for this one.
+ */
+export const SHADOW_FRAME = "shadows/icon-01";
+
 /** The picture each playable character is drawn as during a run. Keyed by the character's own id. */
 export const PLAYER_FRAME: Readonly<Record<string, string>> = {
   vesna: "characters/icon-04",
@@ -277,6 +286,15 @@ export const PLAYER_DRAW_SCALE = 1.15;
 export const ENEMY_DRAW_SCALE = 1.7;
 export const BOSS_DRAW_SCALE = 2.6;
 
+/**
+ * How far a body is drawn above its own feet, in world pixels.
+ *
+ * The body moves up by this much and its contact shadow stays on the ground, which is the whole trick.
+ * Kept here beside the draw scales because it is the same kind of number: a drawing decision, never read
+ * by anything that decides what touched what.
+ */
+export const PLAYER_HEIGHT = 4;
+
 /** The breakable things, in the order the simulation numbers them. */
 export const BREAKABLE_FRAME: readonly string[] = [
   "props/icon-01", // crate
@@ -291,7 +309,7 @@ export const CHEST_FRAME = "chests/icon-04";
 
 /** Every picture name this table asks the sheet for. Used by the checks and by the atlas loader. */
 export function allRunFrames(): string[] {
-  const names = new Set<string>([WHITE_FRAME, CHEST_FRAME]);
+  const names = new Set<string>([WHITE_FRAME, CHEST_FRAME, SHADOW_FRAME]);
   for (const name of Object.values(PLAYER_FRAME)) names.add(name);
   for (const name of Object.values(ENEMY_FRAME)) names.add(name);
   for (const name of Object.values(SHOT_FRAME)) names.add(name);

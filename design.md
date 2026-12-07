@@ -128,14 +128,43 @@ the same pixels.
 - **9-slice panels.** One frame style in three weights: `frameHeavy` (modal dialogs), `frameLight`
   (list rows, inventory cells), `frameInset` (recessed wells — bars, text fields). Corners are
   4×4 atlas cells, edges tile.
-- **No rounded corners, no drop shadows, no blur.** Depth comes from a 1px `stoneLit` top/left
-  highlight and a 1px `ink` bottom/right shadow. That is the entire lighting model.
+- **No rounded corners, no blur.** Depth comes from a 2px `stoneLit` top/left highlight and a 2px
+  `ink` bottom/right shadow on any panel big enough to carry it (1px on small sockets and pips), plus
+  the contact shadows described under *Depth*, below. One light, up and to the left, everywhere.
+- **Everything that stands casts a shadow.** A body, a gravestone, an item socket and a button are all
+  the same idea: a raised thing with a shadow under it. Flat is the one thing this game is not.
 - **Thumb-first.** Bottom 40% of the screen is reachable one-handed; every primary action lives
   there. Nothing tappable within 44px of the top edge on a run screen.
 - **Floating joystick**, position and size adjustable (accessibility requirement, also just correct).
   Left half by default, appears where the thumb lands rather than at a fixed spot.
 - **Safe areas respected everywhere** — `SafeAreaView` with `edges={["top","left","right"]}`, and the
   GL canvas gets explicit inset padding so the HUD never sits under a notch or a home indicator.
+
+## Depth
+
+The field was flat because nothing in it was standing on anything: sprites sat exactly on their
+simulation position, with no shadow, no height, and no order beyond a fixed layer stack. The depth
+model below fixes that with drawing only — no camera tilt, no perspective, no depth buffer, and no
+number in it is ever read by the simulation.
+
+- **One light, up and to the left.** Raised edges are lit on their top and left, shadowed on their
+  bottom and right. Two pixels on a panel, one on a socket or a pip. It is the same bevel in the GL
+  HUD (`game/render/hud-draw.ts`), on a menu button (`components/stone.tsx`) and on the title plate.
+- **Contact shadows.** Every body draws a squashed copy of one shared shadow cell on the floor, one
+  layer above the floor and below everything that walks. The body itself is then drawn a few world
+  pixels higher than its own shadow (`PLAYER_HEIGHT`, `enemyHeight`), which is what makes it read as
+  standing rather than lying on the floor.
+- **The walking band is sorted.** Monsters and players share one `bodies` layer, walked in sixteen
+  horizontal strips from the top of the screen down. A body in front of the player is drawn in front of
+  the player. This replaced two fixed layers (`enemies`, then `player`) and is the single largest
+  reason a crowd now reads as a crowd.
+- **Scenery has a side.** Each prop draws its own picture once more, a few pixels lower and in a dark
+tint, before itself. Three world pixels of thickness, no extra art.
+- **A press moves.** A button that is pressed sinks two points and its bevel turns inside out. Nothing
+  blurs, nothing scales, nothing fades.
+- **Cost.** One extra quad per body (shadow), one per prop (side), and four per HUD panel (bevel). At
+  the measured Gate A crowd that is under 15% more quads and no extra draw calls: the layer count is
+  unchanged at nine.
 
 ---
 

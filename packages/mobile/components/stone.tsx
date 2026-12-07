@@ -22,6 +22,7 @@
  */
 
 import { Palette, Grid, Fonts } from "@/constants/theme";
+import { DEPTH } from "@/game/render/depth";
 import { type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
@@ -222,11 +223,44 @@ export function Mortar({ style }: { style?: StyleProp<ViewStyle> }): ReactNode {
 
 /* ---------------------------------------------------------------------------------------------- */
 
+/**
+ * A button's four edges.
+ *
+ * Four colours, not one, and that is the entire difference between a button that looks like a sticker and
+ * one that looks like a block of stone lying on the floor. The light is up and to the left everywhere in
+ * this game, so the top and left edges take the lit tone and the bottom and right take the deep one. The
+ * gold button keeps its gold rim on the lit pair and drops to a dark bronze on the shadow pair, so it
+ * still reads as the gold button rather than being repainted stone.
+ */
 const WEIGHTS: Record<ChunkWeight, ViewStyle> = {
-  gold: { backgroundColor: Palette.stone, borderColor: Palette.gold },
-  stone: { backgroundColor: Palette.stone, borderColor: Palette.stoneLit },
-  grey: { backgroundColor: Palette.crypt, borderColor: Palette.ash },
-  danger: { backgroundColor: Palette.stone, borderColor: Palette.crimson },
+  gold: {
+    backgroundColor: Palette.stone,
+    borderTopColor: Palette.goldLit,
+    borderLeftColor: Palette.goldLit,
+    borderBottomColor: "#7A4E0A",
+    borderRightColor: "#7A4E0A",
+  },
+  stone: {
+    backgroundColor: Palette.stone,
+    borderTopColor: Palette.stoneLit,
+    borderLeftColor: Palette.stoneLit,
+    borderBottomColor: Palette.ink,
+    borderRightColor: Palette.ink,
+  },
+  grey: {
+    backgroundColor: Palette.crypt,
+    borderTopColor: Palette.ash,
+    borderLeftColor: Palette.ash,
+    borderBottomColor: Palette.ink,
+    borderRightColor: Palette.ink,
+  },
+  danger: {
+    backgroundColor: Palette.stone,
+    borderTopColor: Palette.crimsonLit,
+    borderLeftColor: Palette.crimsonLit,
+    borderBottomColor: "#4A0A12",
+    borderRightColor: "#4A0A12",
+  },
 };
 
 const styles = StyleSheet.create({
@@ -234,30 +268,46 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Palette.ink,
     borderWidth: Grid / 2,
-    borderColor: Palette.stone,
+    borderTopColor: Palette.stoneLit,
+    borderLeftColor: Palette.stone,
+    borderBottomColor: Palette.ink,
+    borderRightColor: Palette.ink,
   },
   cobbleInner: {
     flex: 1,
     backgroundColor: Palette.crypt,
     borderWidth: 2,
-    borderColor: Palette.stoneLit,
+    borderTopColor: Palette.stone,
+    borderLeftColor: Palette.stone,
+    borderBottomColor: Palette.ink,
+    borderRightColor: Palette.ink,
   },
+  // A well: dark where the overhang is, lit along the far edge where the floor catches light.
   slabSunken: {
     backgroundColor: "#16141F",
     borderWidth: 2,
-    borderColor: Palette.ink,
+    borderTopColor: Palette.ink,
+    borderLeftColor: Palette.ink,
+    borderBottomColor: "#3A3550",
+    borderRightColor: "#3A3550",
     padding: Grid,
   },
+  // A block: the other way round. A list row you can press has to look pick-up-able before you touch it.
   slabRaised: {
     backgroundColor: Palette.stone,
     borderWidth: 2,
-    borderColor: Palette.stoneLit,
+    borderTopColor: Palette.stoneLit,
+    borderLeftColor: Palette.stoneLit,
+    borderBottomColor: Palette.ink,
+    borderRightColor: Palette.ink,
     padding: Grid,
   },
   header: {
     paddingVertical: Grid,
     paddingHorizontal: Grid,
     backgroundColor: Palette.stone,
+    borderTopWidth: 2,
+    borderTopColor: Palette.stoneLit,
     borderBottomWidth: 2,
     borderBottomColor: Palette.ink,
   },
@@ -271,8 +321,20 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
   },
+  /**
+   * Pressed: the face sinks into the floor and the bevel turns inside out.
+   *
+   * Two layout points of travel and a colour flip, nothing animated and nothing blurred. On a 44-point
+   * button this is unmistakable under a thumb that cannot see the screen it is covering, which is the
+   * only moment a press state has to work.
+   */
   chunkPressed: {
-    backgroundColor: Palette.stoneLit,
+    backgroundColor: Palette.crypt,
+    borderTopColor: Palette.ink,
+    borderLeftColor: Palette.ink,
+    borderBottomColor: Palette.stoneLit,
+    borderRightColor: Palette.stoneLit,
+    transform: [{ translateY: DEPTH.pressDepth }],
   },
   chunkDisabled: {
     backgroundColor: Palette.crypt,

@@ -165,6 +165,9 @@ function PlayButton({ onPress }: { onPress: () => void }): React.ReactNode {
 
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
+      {/* A hard block of shadow under the button, not a glow. The light is up and to the left, so the
+          shadow falls down and to the right and the button reads as standing on the stone. */}
+      <View pointerEvents="none" style={styles.playShadow} />
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
@@ -298,13 +301,24 @@ const styles = StyleSheet.create({
   buttons: { gap: Grid * 1.5, paddingBottom: Grid * 2 },
   playOuter: {
     borderWidth: 2,
-    borderColor: "#5C3A08",
+    borderTopColor: "#F7D774",
+    borderLeftColor: "#E8B84A",
+    borderBottomColor: "#5C3A08",
+    borderRightColor: "#5C3A08",
     shadowColor: "#F7D774",
     shadowOpacity: 0.5,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 0 },
   },
-  playPressed: { opacity: 0.85 },
+  playShadow: {
+    position: "absolute",
+    left: 3,
+    right: -3,
+    top: 3,
+    bottom: -3,
+    backgroundColor: "#3A2306",
+  },
+  playPressed: { opacity: 0.85, transform: [{ translateY: 2 }] },
   playFill: { paddingVertical: Grid * 2.25, alignItems: "center", justifyContent: "center" },
   playLabel: { color: "#1A1006", fontSize: 20, fontWeight: "900", letterSpacing: 6 },
   row: { flexDirection: "row", gap: Grid * 1.5 },

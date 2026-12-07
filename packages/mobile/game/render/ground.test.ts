@@ -317,6 +317,21 @@ section("scenery, derived rather than spawned");
     batcher.count === ground.tilesDrawn + ground.propsDrawn,
   );
 
+  // Depth is opt-in per stage, so a bare arena and the headless tests stay at one quad per prop.
+  const deep = new Ground(src, { ...theme, propDepth: 3, propSideTint: COLOR_WHITE });
+  const deepBatcher = new RecordingBatcher();
+  deep.draw(deepBatcher.asBatcher, testCamera());
+  check(
+    "an extruded stage draws a side under every piece of scenery",
+    deepBatcher.count === deep.tilesDrawn + deep.propsDrawn * 2,
+    `${deepBatcher.count} quads for ${deep.propsDrawn} pieces`,
+  );
+  check(
+    "and its piece count is still the number of pieces, not the number of quads",
+    deep.propsDrawn === ground.propsDrawn,
+    `${deep.propsDrawn} vs ${ground.propsDrawn}`,
+  );
+
   let offCentre = 0;
   const half = TILE_SIZE >> 1;
   const jitterProbe = new RecordingBatcher();

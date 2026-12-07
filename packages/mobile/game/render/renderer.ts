@@ -27,10 +27,13 @@ import { compileSpriteProgram, type SpriteProgram } from "./shader";
  */
 export const LAYERS = [
   { id: "background", space: "world" },
+  { id: "shadows", space: "world" }, // contact shadows, on the floor under everything that stands
   { id: "floorFx", space: "world" }, // scorch marks, garlic aura, ground telegraphs
   { id: "pickups", space: "world" }, // gems, chests, chicken, floor items
-  { id: "enemies", space: "world" },
-  { id: "player", space: "world" },
+  // Every body that walks, in one layer, sorted back-to-front by its feet. Monsters and players used to
+  // be two fixed layers, which meant the player was drawn over a crowd that was standing in front of them
+  // — the single loudest reason the field read as a sticker sheet rather than a place.
+  { id: "bodies", space: "world" },
   { id: "projectiles", space: "world" },
   { id: "overheadFx", space: "world" }, // hit sparks, explosions, level-up burst
   { id: "damageNumbers", space: "world" },
