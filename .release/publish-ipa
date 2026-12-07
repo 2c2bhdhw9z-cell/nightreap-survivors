@@ -1,0 +1,5 @@
+Push a change to this file to attach the already-built unsigned IPA to the
+preview-depth-7f652bb release as a bare .ipa (see .github/workflows/publish-ipa.yml).
+
+build: 7f652bb
+ipa sha256: f0af182a2cc5878c72b230cee9033a0f2b450fd447141368db58922dac006297

@@ -1,0 +1,67 @@
+name: Publish unsigned IPA to release
+
+# Takes the unsigned IPA that the iOS build produced (it already sits inside the
+# release asset *.ipa.zip) and re-attaches it to the same release as a bare .ipa,
+# so it can be downloaded and handed straight to ESign / Feather.
+#
+# Runs on Linux and takes about a minute: nothing is rebuilt, the bytes are the
+# ones the macOS job produced and are checked against their recorded sha256.
+
+on:
+  push:
+    paths:
+      - ".release/publish-ipa"
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: "Release tag that holds the .ipa.zip"
+        required: false
+        default: "preview-depth-7f652bb"
+        type: string
+      target_tag:
+        description: "Release tag to attach the bare .ipa to"
+        required: false
+        default: "preview-depth-7f652bb"
+        type: string
+      asset_name:
+        description: "Filename for the uploaded .ipa"
+        required: false
+        default: "nightreap-depth-7f652bb.ipa"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_TAG: ${{ inputs.source_tag || 'preview-depth-7f652bb' }}
+      TARGET_TAG: ${{ inputs.target_tag || 'preview-depth-7f652bb' }}
+      ASSET_NAME: ${{ inputs.asset_name || 'nightreap-depth-7f652bb.ipa' }}
+      # sha256 of the unsigned IPA built from 7f652bb; fail loudly if it changes.
+      EXPECTED_SHA256: "f0af182a2cc5878c72b230cee9033a0f2b450fd447141368db58922dac006297"
+
+    steps:
+      - name: Fetch the built IPA out of the release ZIP
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipa"
+          gh release download "$SOURCE_TAG" --pattern '*.ipa.zip' --dir "$RUNNER_TEMP/ipa" --repo "$GITHUB_REPOSITORY"
+          cd "$RUNNER_TEMP/ipa"
+          unzip -o ./*.ipa.zip
+          mv nightreap-unsigned.ipa "$ASSET_NAME"
+          echo "Expecting $EXPECTED_SHA256"
+          echo "$EXPECTED_SHA256  $ASSET_NAME" | sha256sum -c -
+          ls -l "$ASSET_NAME"
+
+      - name: Attach the bare .ipa to the release
+        run: |
+          set -euo pipefail
+          gh release upload "$TARGET_TAG" "$RUNNER_TEMP/ipa/$ASSET_NAME" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Print the download URL
+        run: |
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$TARGET_TAG/$ASSET_NAME" >> "$GITHUB_STEP_SUMMARY"
